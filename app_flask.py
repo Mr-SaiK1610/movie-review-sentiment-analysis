@@ -1,3 +1,4 @@
+
 """
 Movie Review Sentiment Analysis - Flask Application
 ====================================================
@@ -8,7 +9,13 @@ Pages:
     /download-report   -> Download prediction report
 
 Model:
-    RoBERTa-base Transformer
+    Fine-tuned RoBERTa-base Transformer
+
+Model Source:
+    Hugging Face Hub
+
+Repository:
+    kudurupaka-sai/movie-sentiment-roberta
 
 Classes:
     Negative
@@ -18,7 +25,6 @@ Classes:
 
 from io import BytesIO
 from datetime import datetime
-from pathlib import Path
 
 from flask import (
     Flask,
@@ -29,7 +35,7 @@ from flask import (
 
 from sentiment_analyzer import (
     SentimentSystem,
-    DEFAULT_MODEL_PATH,
+    HUGGINGFACE_MODEL_ID,
 )
 
 
@@ -48,17 +54,21 @@ MODEL = None
 
 
 def get_model():
+    """
+    Load the sentiment model only once.
+
+    The first prediction downloads/loads the model
+    from Hugging Face Hub.
+
+    Later predictions reuse the loaded model.
+    """
 
     global MODEL
 
     if MODEL is None:
 
-        model_path = Path(
-            DEFAULT_MODEL_PATH
-        )
-
         MODEL = SentimentSystem(
-            model_path=str(model_path)
+            auto_load=True
         )
 
     return MODEL
@@ -182,7 +192,10 @@ def predict():
 
             "index.html",
 
-            error=str(error),
+            error=(
+                "Unable to load the sentiment model: "
+                + str(error)
+            ),
 
             previous_text=review_text
 
@@ -229,6 +242,11 @@ def predict():
     engine = result.get(
         "engine",
         "unknown"
+    )
+
+    model_source = result.get(
+        "model_source",
+        "huggingface"
     )
 
     # --------------------------------------------------------
@@ -339,6 +357,10 @@ def predict():
 
         engine=engine.upper(),
 
+        model_source=model_source,
+
+        model_id=HUGGINGFACE_MODEL_ID,
+
         colors=colors,
 
         probabilities=probabilities,
@@ -375,6 +397,11 @@ def download_report():
     engine = request.form.get(
         "engine",
         "Unknown"
+    )
+
+    model_source = request.form.get(
+        "model_source",
+        "Hugging Face"
     )
 
     word_count = request.form.get(
@@ -468,8 +495,9 @@ Negative : {negative_pct:.2f}%
 REVIEW INFORMATION
 ------------------------------------------------------------
 
-Word Count : {word_count}
-ML Engine  : {engine}
+Word Count   : {word_count}
+ML Engine    : {engine}
+Model Source : {model_source}
 
 
 ------------------------------------------------------------
@@ -480,6 +508,12 @@ Algorithm:
 RoBERTa-base
 
 Model:
+{HUGGINGFACE_MODEL_ID}
+
+Model Repository:
+https://huggingface.co/{HUGGINGFACE_MODEL_ID}
+
+Architecture:
 Fine-tuned RoBERTa-base for 3-class sentiment classification
 
 NLP Features:
@@ -503,6 +537,8 @@ Language Processing and a fine-tuned RoBERTa transformer.
 
 The review is tokenized using the RoBERTa tokenizer and
 classified by the trained RoBERTa sentiment model.
+
+The trained model is hosted on the Hugging Face Hub.
 
 The system predicts one of three sentiment classes:
 
@@ -554,7 +590,11 @@ The system predicts one of three sentiment classes:
 if __name__ == "__main__":
 
     print("=" * 65)
-    print("MOVIE REVIEW SENTIMENT ANALYSIS")
+
+    print(
+        "MOVIE REVIEW SENTIMENT ANALYSIS"
+    )
+
     print("=" * 65)
 
     print(
@@ -562,7 +602,23 @@ if __name__ == "__main__":
     )
 
     print(
-        DEFAULT_MODEL_PATH
+        "Fine-tuned RoBERTa-base"
+    )
+
+    print(
+        "\nModel Source:"
+    )
+
+    print(
+        "Hugging Face Hub"
+    )
+
+    print(
+        "\nRepository:"
+    )
+
+    print(
+        HUGGINGFACE_MODEL_ID
     )
 
     print(
@@ -592,3 +648,4 @@ if __name__ == "__main__":
         debug=False
 
     )
+

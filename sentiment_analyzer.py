@@ -1,3 +1,4 @@
+
 """
 Movie Review Sentiment Analysis
 ================================
@@ -10,7 +11,11 @@ Classes:
     1 = Neutral
     2 = Positive
 
-Trained model:
+Model:
+    Hugging Face:
+        kudurupaka-sai/movie-sentiment-roberta
+
+The application can also load a local model from:
     final_roberta_sentiment_model/
 
 This file is used for:
@@ -64,15 +69,40 @@ except ImportError:
 
 
 # ============================================================
+# HUGGING FACE
+# ============================================================
+
+try:
+
+    from huggingface_hub import hf_hub_download
+
+    HUGGINGFACE_AVAILABLE = True
+
+except ImportError:
+
+    HUGGINGFACE_AVAILABLE = False
+
+
+# ============================================================
 # PATHS
 # ============================================================
 
 BASE_DIR = Path(__file__).resolve().parent
 
-DEFAULT_MODEL_PATH = (
+# Local model
+LOCAL_MODEL_PATH = (
     BASE_DIR / "final_roberta_sentiment_model"
 )
 
+# Hugging Face model
+HUGGINGFACE_MODEL_ID = (
+    "kudurupaka-sai/movie-sentiment-roberta"
+)
+
+# Default model
+DEFAULT_MODEL_PATH = LOCAL_MODEL_PATH
+
+# Default test dataset
 DEFAULT_TEST_PATH = (
     BASE_DIR / "test_all.csv"
 )
@@ -88,11 +118,13 @@ CLASS_ORDER = [
     "Positive",
 ]
 
+
 LABEL_TO_ID = {
     "Negative": 0,
     "Neutral": 1,
     "Positive": 2,
 }
+
 
 ID_TO_LABEL = {
     0: "Negative",
@@ -312,6 +344,10 @@ INTENSIFIERS = {
 }
 
 
+# ============================================================
+# LEXICON SENTIMENT ANALYZER
+# ============================================================
+
 class LexiconSentimentAnalyzer:
 
     """
@@ -320,8 +356,8 @@ class LexiconSentimentAnalyzer:
     IMPORTANT:
         This is NOT used for the main RoBERTa prediction.
 
-    It is only used to calculate a simple lexicon score
-    that can be displayed in the application.
+        It is only used to calculate a simple lexicon score
+        that can be displayed in the application.
     """
 
     def score(self, text):
@@ -334,6 +370,7 @@ class LexiconSentimentAnalyzer:
         )
 
         if not words:
+
             return 0.0
 
         score = 0.0
@@ -342,7 +379,6 @@ class LexiconSentimentAnalyzer:
 
             multiplier = 1.0
 
-            # Look at previous two words
             previous_words = words[
                 max(0, index - 2):index
             ]
@@ -371,7 +407,6 @@ class LexiconSentimentAnalyzer:
 
                 continue
 
-            # Check negation
             negated = any(
                 previous in NEGATIONS
                 for previous in previous_words
@@ -383,7 +418,6 @@ class LexiconSentimentAnalyzer:
 
             score += word_score
 
-        # Normalize approximately to -1 ... +1
         normalized = (
             score / max(len(words), 1)
         )
@@ -440,11 +474,18 @@ class MLSentimentAnalyzer:
     Fine-tuned for:
         Negative / Neutral / Positive
 
-    Model folder:
+    Primary model:
+        Hugging Face
+
+        kudurupaka-sai/movie-sentiment-roberta
+
+    Local fallback:
         final_roberta_sentiment_model/
     """
 
     MODEL_NAME = "roberta-base"
+
+    HUGGINGFACE_MODEL_ID = HUGGINGFACE_MODEL_ID
 
     DEFAULT_MODEL_PATH = DEFAULT_MODEL_PATH
 
@@ -461,6 +502,7 @@ class MLSentimentAnalyzer:
         1: "Neutral",
         2: "Positive",
     }
+
 
     # ========================================================
     # INITIALIZATION
@@ -485,6 +527,8 @@ class MLSentimentAnalyzer:
 
         self.device = None
 
+        self.model_source = None
+
 
     # ========================================================
     # REQUIRE TRANSFORMERS
@@ -506,53 +550,86 @@ pip install torch transformers
 
 
     # ========================================================
-    # LOAD SAVED ROBERTA MODEL
+    # LOAD FROM HUGGING FACE
     # ========================================================
 
-    def load(self, path=None):
+    def _load_from_huggingface(self):
 
         self._require_transformers()
 
-        path = Path(
-            path
-            if path
-            else self.model_path
+        print("=" * 65)
+
+        print(
+            "LOADING ROBERTA MODEL FROM HUGGING FACE"
         )
 
-        # Convert relative path to absolute
+        print("=" * 65)
+
+        print(
+            f"\nRepository:"
+        )
+
+        print(
+            f"https://huggingface.co/"
+            f"{self.HUGGINGFACE_MODEL_ID}"
+        )
+
+        print(
+            "\nDownloading/loading tokenizer..."
+        )
+
+        self.tokenizer = (
+            AutoTokenizer.from_pretrained(
+                self.HUGGINGFACE_MODEL_ID
+            )
+        )
+
+        print(
+            "Downloading/loading RoBERTa model..."
+        )
+
+        self.model = (
+            AutoModelForSequenceClassification
+            .from_pretrained(
+                self.HUGGINGFACE_MODEL_ID
+            )
+        )
+
+        self.model_source = "huggingface"
+
+        print(
+            "\nRoBERTa model downloaded successfully."
+        )
+
+
+    # ========================================================
+    # LOAD LOCAL MODEL
+    # ========================================================
+
+    def _load_from_local(self, path):
+
+        self._require_transformers()
+
+        path = Path(path)
+
         if not path.is_absolute():
 
             path = BASE_DIR / path
-
-        # ----------------------------------------------------
-        # Check model folder
-        # ----------------------------------------------------
 
         if not path.is_dir():
 
             raise FileNotFoundError(
                 f"""
-RoBERTa model folder not found:
+Local RoBERTa model folder not found:
 
 {path}
-
-Expected folder:
-
-final_roberta_sentiment_model
-
-Make sure it contains files such as:
-
-config.json
-model.safetensors
-tokenizer_config.json
-tokenizer.json
 """
             )
 
         print("=" * 65)
 
         print(
-            "LOADING ROBERTA SENTIMENT MODEL"
+            "LOADING LOCAL ROBERTA SENTIMENT MODEL"
         )
 
         print("=" * 65)
@@ -560,10 +637,6 @@ tokenizer.json
         print(
             f"\nModel path:\n{path}"
         )
-
-        # ----------------------------------------------------
-        # Load tokenizer
-        # ----------------------------------------------------
 
         print(
             "\nLoading tokenizer..."
@@ -576,10 +649,6 @@ tokenizer.json
             )
         )
 
-        # ----------------------------------------------------
-        # Load model
-        # ----------------------------------------------------
-
         print(
             "Loading RoBERTa model..."
         )
@@ -591,6 +660,85 @@ tokenizer.json
                 local_files_only=True
             )
         )
+
+        self.model_source = "local"
+
+        print(
+            "\nLocal RoBERTa model loaded successfully."
+        )
+
+
+    # ========================================================
+    # LOAD MODEL
+    # ========================================================
+
+    def load(self, path=None):
+
+        self._require_transformers()
+
+        requested_path = (
+            Path(path)
+            if path
+            else self.model_path
+        )
+
+        # ----------------------------------------------------
+        # If an explicit Hugging Face repository is supplied
+        # ----------------------------------------------------
+
+        if isinstance(path, str):
+
+            if path == self.HUGGINGFACE_MODEL_ID:
+
+                self._load_from_huggingface()
+
+            else:
+
+                local_path = Path(path)
+
+                if not local_path.is_absolute():
+
+                    local_path = BASE_DIR / local_path
+
+                if local_path.is_dir():
+
+                    self._load_from_local(
+                        local_path
+                    )
+
+                else:
+
+                    raise FileNotFoundError(
+                        f"""
+Model not found:
+
+{local_path}
+"""
+                    )
+
+        # ----------------------------------------------------
+        # Default behavior
+        # ----------------------------------------------------
+
+        else:
+
+            if requested_path.is_dir():
+
+                self._load_from_local(
+                    requested_path
+                )
+
+            else:
+
+                print(
+                    "\nLocal model not found."
+                )
+
+                print(
+                    "Using Hugging Face model instead..."
+                )
+
+                self._load_from_huggingface()
 
         # ----------------------------------------------------
         # Select device
@@ -621,7 +769,11 @@ tokenizer.json
         )
 
         print(
-            "RoBERTa model loaded successfully."
+            f"Model source: {self.model_source}"
+        )
+
+        print(
+            "RoBERTa model ready."
         )
 
         print(
@@ -635,19 +787,11 @@ tokenizer.json
 
     def predict(self, text):
 
-        # ----------------------------------------------------
-        # Model must be loaded
-        # ----------------------------------------------------
-
         if not self.is_trained:
 
             self.load()
 
         text = str(text).strip()
-
-        # ----------------------------------------------------
-        # Empty input
-        # ----------------------------------------------------
 
         if not text:
 
@@ -669,10 +813,6 @@ tokenizer.json
 
             }
 
-        # ----------------------------------------------------
-        # Tokenize
-        # ----------------------------------------------------
-
         inputs = self.tokenizer(
 
             text,
@@ -687,10 +827,6 @@ tokenizer.json
 
         )
 
-        # ----------------------------------------------------
-        # Move tensors to device
-        # ----------------------------------------------------
-
         inputs = {
 
             key: value.to(
@@ -700,10 +836,6 @@ tokenizer.json
             for key, value in inputs.items()
 
         }
-
-        # ----------------------------------------------------
-        # Prediction
-        # ----------------------------------------------------
 
         with torch.no_grad():
 
@@ -719,10 +851,6 @@ tokenizer.json
 
             )[0]
 
-        # ----------------------------------------------------
-        # Convert probabilities to NumPy
-        # ----------------------------------------------------
-
         probabilities = (
 
             probabilities
@@ -731,10 +859,6 @@ tokenizer.json
 
         )
 
-        # ----------------------------------------------------
-        # Find highest probability class
-        # ----------------------------------------------------
-
         predicted_id = int(
 
             np.argmax(
@@ -742,10 +866,6 @@ tokenizer.json
             )
 
         )
-
-        # ----------------------------------------------------
-        # Probability dictionary
-        # ----------------------------------------------------
 
         probability_dict = {
 
@@ -765,10 +885,6 @@ tokenizer.json
 
         }
 
-        # ----------------------------------------------------
-        # Final result
-        # ----------------------------------------------------
-
         return {
 
             "label":
@@ -781,6 +897,9 @@ tokenizer.json
 
             "engine":
                 "roberta",
+
+            "model_source":
+                self.model_source,
 
         }
 
@@ -821,10 +940,6 @@ tokenizer.json
                 start + batch_size
             ]
 
-            # ------------------------------------------------
-            # Tokenize
-            # ------------------------------------------------
-
             inputs = self.tokenizer(
 
                 batch,
@@ -839,10 +954,6 @@ tokenizer.json
 
             )
 
-            # ------------------------------------------------
-            # Move tensors
-            # ------------------------------------------------
-
             inputs = {
 
                 key: value.to(
@@ -853,10 +964,6 @@ tokenizer.json
                 in inputs.items()
 
             }
-
-            # ------------------------------------------------
-            # Prediction
-            # ------------------------------------------------
 
             with torch.no_grad():
 
@@ -938,10 +1045,6 @@ tokenizer.json
                 start + batch_size
             ]
 
-            # ------------------------------------------------
-            # Tokenization
-            # ------------------------------------------------
-
             inputs = self.tokenizer(
 
                 batch,
@@ -956,10 +1059,6 @@ tokenizer.json
 
             )
 
-            # ------------------------------------------------
-            # Move tensors
-            # ------------------------------------------------
-
             inputs = {
 
                 key: value.to(
@@ -970,10 +1069,6 @@ tokenizer.json
                 in inputs.items()
 
             }
-
-            # ------------------------------------------------
-            # Prediction
-            # ------------------------------------------------
 
             with torch.no_grad():
 
@@ -1030,10 +1125,6 @@ tokenizer.json
             "=" * 65
         )
 
-        # ----------------------------------------------------
-        # Test path
-        # ----------------------------------------------------
-
         test_path = Path(
             test_path
         )
@@ -1058,10 +1149,6 @@ Test dataset not found:
             f"\nLoading test dataset:\n{test_path}"
         )
 
-        # ----------------------------------------------------
-        # Load CSV
-        # ----------------------------------------------------
-
         df = pd.read_csv(
             test_path
         )
@@ -1073,10 +1160,6 @@ Test dataset not found:
         print(
             df.columns.tolist()
         )
-
-        # ----------------------------------------------------
-        # Find review column
-        # ----------------------------------------------------
 
         text_column = None
 
@@ -1112,10 +1195,6 @@ content
 """
             )
 
-        # ----------------------------------------------------
-        # Find label column
-        # ----------------------------------------------------
-
         label_column = None
 
         possible_label_columns = [
@@ -1150,10 +1229,6 @@ class
 """
             )
 
-        # ----------------------------------------------------
-        # Remove missing values
-        # ----------------------------------------------------
-
         df = df[
             [text_column, label_column]
         ].dropna().copy()
@@ -1163,10 +1238,6 @@ class
             .astype(str)
         )
 
-        # ----------------------------------------------------
-        # Normalize labels
-        # ----------------------------------------------------
-
         df["normalized_label"] = (
 
             df[label_column]
@@ -1174,17 +1245,9 @@ class
 
         )
 
-        # ----------------------------------------------------
-        # Number of samples
-        # ----------------------------------------------------
-
         print(
             f"\nTest samples: {len(df):,}"
         )
-
-        # ----------------------------------------------------
-        # True labels
-        # ----------------------------------------------------
 
         y_true = [
 
@@ -1196,10 +1259,6 @@ class
             in df["normalized_label"]
 
         ]
-
-        # ----------------------------------------------------
-        # Predictions
-        # ----------------------------------------------------
 
         print(
             "\nRunning predictions..."
@@ -1217,14 +1276,9 @@ class
 
         )
 
-        # ----------------------------------------------------
-        # Metrics
-        # ----------------------------------------------------
-
         accuracy = accuracy_score(
 
             y_true,
-
             y_pred,
 
         )
@@ -1232,7 +1286,6 @@ class
         precision = precision_score(
 
             y_true,
-
             y_pred,
 
             average="weighted",
@@ -1244,7 +1297,6 @@ class
         recall = recall_score(
 
             y_true,
-
             y_pred,
 
             average="weighted",
@@ -1256,7 +1308,6 @@ class
         f1 = f1_score(
 
             y_true,
-
             y_pred,
 
             average="weighted",
@@ -1264,10 +1315,6 @@ class
             zero_division=0,
 
         )
-
-        # ----------------------------------------------------
-        # Classification report
-        # ----------------------------------------------------
 
         report = classification_report(
 
@@ -1289,10 +1336,6 @@ class
 
         )
 
-        # ----------------------------------------------------
-        # Confusion matrix
-        # ----------------------------------------------------
-
         matrix = confusion_matrix(
 
             y_true,
@@ -1306,10 +1349,6 @@ class
             ],
 
         )
-
-        # ----------------------------------------------------
-        # Display results
-        # ----------------------------------------------------
 
         print(
             "\n"
@@ -1359,10 +1398,6 @@ class
         print(
             matrix
         )
-
-        # ----------------------------------------------------
-        # Return results
-        # ----------------------------------------------------
 
         return {
 
@@ -1418,17 +1453,14 @@ class
 
         )
 
-        # Save model
         self.model.save_pretrained(
             path
         )
 
-        # Save tokenizer
         self.tokenizer.save_pretrained(
             path
         )
 
-        # Save configuration
         with open(
 
             path /
@@ -1452,6 +1484,9 @@ class
 
                     "class_order":
                         CLASS_ORDER,
+
+                    "huggingface_model":
+                        self.HUGGINGFACE_MODEL_ID,
 
                 },
 
@@ -1479,21 +1514,12 @@ class SentimentSystem:
     """
     Main application-level sentiment system.
 
-    IMPORTANT:
-        RoBERTa is the MAIN prediction engine.
+    RoBERTa is the MAIN prediction engine.
 
-        If RoBERTa cannot load, this class raises the
-        actual error.
+    Local model is preferred when available.
 
-        It does NOT silently return Neutral 100%.
-
-    This prevents the application from showing:
-
-        Neutral
-        100%
-        Engine: ERROR
-
-    when the real problem is a model-loading error.
+    If the local model does not exist,
+    the Hugging Face model is loaded automatically.
     """
 
     def __init__(
@@ -1514,9 +1540,6 @@ class SentimentSystem:
 
         if auto_load:
 
-            # IMPORTANT:
-            # Do NOT catch and hide model errors.
-
             self.ml.load(
                 model_path
             )
@@ -1529,10 +1552,6 @@ class SentimentSystem:
     def predict(self, text):
 
         text = str(text).strip()
-
-        # ----------------------------------------------------
-        # Empty review
-        # ----------------------------------------------------
 
         if not text:
 
@@ -1559,13 +1578,8 @@ class SentimentSystem:
 
             }
 
-        # ----------------------------------------------------
-        # MAIN MODEL = ROBERTA
-        # ----------------------------------------------------
-
         if not self.ml.is_trained:
 
-            # This will show the real error
             self.ml.load()
 
         result = (
@@ -1575,10 +1589,6 @@ class SentimentSystem:
             )
 
         )
-
-        # ----------------------------------------------------
-        # Lexicon score
-        # ----------------------------------------------------
 
         result[
             "lexicon_score"
@@ -1590,7 +1600,6 @@ class SentimentSystem:
 
         )
 
-        # Make sure engine is correct
         result[
             "engine"
         ] = "roberta"
@@ -1641,6 +1650,11 @@ def cmd_predict(args):
         f"{result['engine']}"
     )
 
+    print(
+        f"Model Source: "
+        f"{result.get('model_source', 'unknown')}"
+    )
+
     if "probabilities" in result:
 
         print(
@@ -1685,12 +1699,10 @@ def cmd_evaluate(args):
 
     )
 
-    # Load model
     analyzer.load(
         args.model
     )
 
-    # Evaluate
     result = analyzer.evaluate(
 
         test_path=args.test,
@@ -1699,14 +1711,13 @@ def cmd_evaluate(args):
 
     )
 
-    # --------------------------------------------------------
-    # Create JSON result
-    # --------------------------------------------------------
-
     output = {
 
         "model":
             "roberta-base fine-tuned for 3-class sentiment",
+
+        "huggingface_model":
+            HUGGINGFACE_MODEL_ID,
 
         "test_samples":
             result["n_test"],
@@ -1734,10 +1745,6 @@ def cmd_evaluate(args):
             ],
 
     }
-
-    # --------------------------------------------------------
-    # Save JSON
-    # --------------------------------------------------------
 
     output_path = (
 
@@ -1802,6 +1809,10 @@ def cmd_interactive(args):
 
     print(
         "\nEngine: RoBERTa Transformer"
+    )
+
+    print(
+        f"Model: {HUGGINGFACE_MODEL_ID}"
     )
 
     print(
@@ -1896,6 +1907,11 @@ def cmd_interactive(args):
             f"{result['engine']}"
         )
 
+        print(
+            f"Model Source: "
+            f"{result.get('model_source', 'unknown')}"
+        )
+
         if "probabilities" in result:
 
             print(
@@ -1988,7 +2004,10 @@ def build_arg_parser():
             DEFAULT_MODEL_PATH
         ),
 
-        help="Path to trained RoBERTa model",
+        help=(
+            "Local model path or "
+            "Hugging Face repository"
+        ),
 
     )
 
@@ -2035,7 +2054,10 @@ def build_arg_parser():
             DEFAULT_MODEL_PATH
         ),
 
-        help="Path to trained RoBERTa model",
+        help=(
+            "Local model path or "
+            "Hugging Face repository"
+        ),
 
     )
 
@@ -2082,7 +2104,10 @@ def build_arg_parser():
             DEFAULT_MODEL_PATH
         ),
 
-        help="Path to trained RoBERTa model",
+        help=(
+            "Local model path or "
+            "Hugging Face repository"
+        ),
 
     )
 
@@ -2091,7 +2116,6 @@ def build_arg_parser():
         func=cmd_interactive
 
     )
-
 
     return parser
 
@@ -2107,3 +2131,4 @@ if __name__ == "__main__":
     args = parser.parse_args()
 
     args.func(args)
+
